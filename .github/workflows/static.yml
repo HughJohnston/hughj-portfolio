@@ -1,0 +1,52 @@
+name: Publish portfolio
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Build reviewed portfolio
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          echo '0ef9d30d00b7c515219395dee35f566b05fe3f955293dfeb585e3595de2017ac  portfolio.zip' | sha256sum -c -
+          unzip -q portfolio.zip -d public
+          python3 - <<'PY'
+          import os, pathlib
+          root = pathlib.Path('public')
+          base = os.environ['SITE'].rstrip('/')
+          assert base.startswith('https://')
+          home = 'Hugh Johnston | Product designer at Gizmo.ai'
+          titles = {'':home, 'old-home':home, 'tyypo':'Tyypo.app writing coach | Hugh Johnston', 'kia':'Kia and Rafael Nadal | Hugh Johnston', 'pavegen.com':'Pavegen.com redesign | Hugh Johnston', 'thanks-for-getting-in-touch':'Thank you | Hugh Johnston'}
+          for slug, title in titles.items():
+              path = root / slug / 'index.html'
+              html = path.read_text()
+              html = html.replace('<meta content="noindex" name="robots"/>', '')
+              html = html.replace('<title>Hugh Johnston</title>', '<title>'+title+'</title>').replace('content="Hugh Johnston"','content="'+title+'"')
+              html = html.replace('Product Designer - London', title+' — London-based product designer and founder of Tyypo.app')
+              html = html.replace('based in London. As Head of Design at Pavegen,', 'based in London. I work at Gizmo.ai and founded Tyypo.app. Previously, as Head of Design at Pavegen,')
+              for prefix in ('./','../'):
+                  html = html.replace('content="'+prefix+'assets/', 'content="'+base+'/assets/')
+              assert 'noindex' not in html and 'framerusercontent.com' not in html
+              path.write_text(html)
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deployment
